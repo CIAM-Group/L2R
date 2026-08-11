@@ -112,7 +112,8 @@ We have verified the legality of the corresponding solutions for each problem. W
 @inproceedings{zhou2026l2r,
   title={Learning to Reduce Search Space for Generalizable Neural Routing Solver},
   author={Zhou, Changliang and Lin, Xi and Wang, Zhenkun and Zhang, Qingfu},
-  booktitle={32nd SIGKDD Conference on Knowledge Discovery and Data Mining},
+  booktitle={Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V. 2},
+  pages={6841--6852},
   year={2026}
 }
 ```
