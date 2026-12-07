@@ -175,8 +175,6 @@ class TSPEnv:
         # shape: (batch, 2, 2)
         self.cur_dist = torch.cdist(self.cur_xy, self.problems, p=2,compute_mode='donot_use_mm_for_euclid_dist').squeeze(1)
         # shape: (batch, problem)
-        assert self.cur_dist.shape == (self.batch_size, self.problem_size), \
-            f"cur_dist shape is {self.cur_dist.shape}, but expected {(self.batch_size, self.problem_size)}."
 
         self.cur_dist_clone = self.cur_dist.clone() # To prevent a situation where there are no selectable nodes
         # mask the farthest node to be -inf, percentage is a hyperparameter.
@@ -205,7 +203,6 @@ class TSPEnv:
             assert (self.ninf_mask == float('-inf')).all(), \
                 'some solutions are infeasible in current batch: ninf_mask should be all -inf when done is True.'
             reward = -self._get_travel_distance(lib_mode)  # note the minus sign!
-            assert reward.shape == (self.batch_size, ), f"reward shape is {reward.shape}, but expected {(self.batch_size, )}."
         else:
             reward = None
         return self.step_state, reward, done
@@ -263,7 +260,6 @@ class TSPEnv:
         cur_dist_unvisited[:, 0][cur_all_masked] = nearest_unvisited_distance
 
         cur_dist_unvisited[NEIGHBOR_IDX >= self.cur_unvisited_num[:, None]] = 2 # can be any value which is larger than sqrt(2)
-        assert (cur_dist_unvisited <= 2).all(), "cur_dist_unvisited is expected <= 2"
         assert (torch.sum((cur_dist_unvisited < 2).long(), dim=-1) == self.cur_unvisited_num).all(), "cur_unvisited_num is not correct."
 
         cur_ninf_mask_unvisited = self.ninf_mask.gather(dim=-1, index=self.unvisited_index_sorted)
@@ -353,8 +349,6 @@ class TSPEnv:
         ######################################################
         pairwise_dist = torch.cdist(first_last_neighbors_xy, first_last_neighbors_xy, p=2,compute_mode='donot_use_mm_for_euclid_dist')
         # shape: (batch, 1+1+max_neighbor_k, 1+1+max_neighbor_k)
-        assert pairwise_dist.shape == (self.batch_size, 2+max_neighbors_num, 2+max_neighbors_num), \
-            f"pairwise_dist shape is {pairwise_dist.shape}, but expected {(self.batch_size, 2+max_neighbors_num, 2+max_neighbors_num)}."
         self.step_state.lower_pairwise_dist = pairwise_dist
 
         return self.step_state

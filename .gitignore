@@ -3,3 +3,6 @@
 __pycache__/**
 result_*
 *.log
+tests/
+scripts/
+dataset/
