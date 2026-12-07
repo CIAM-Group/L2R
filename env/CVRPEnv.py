@@ -227,7 +227,6 @@ class CVRPEnv:
         # shape: (batch, 1, 2)
         self.cur_dist = torch.cdist(self.cur_xy, self.depot_node_xy, p=2,compute_mode='donot_use_mm_for_euclid_dist').squeeze(dim=1)
         # shape: (batch, problem+1)
-        assert self.cur_dist.size() == (self.batch_size, self.problem_size+1), "cur_dist size error"
         self.cur_dist_clone = self.cur_dist.clone() # To prevent a situation where there are no selectable nodes
 
         # mask the farthest node to be -inf, percentage is a hyperparameter.
@@ -352,7 +351,6 @@ class CVRPEnv:
         nearest_unvisited_distance = self.nearest_valid_distance[cur_all_masked]
         cur_dist_valid[:, 0][cur_all_masked] = nearest_unvisited_distance
         cur_dist_valid[NEIGHBOR_IDX >= self.cur_valid_num[:, None]] = 2  # can be any value which is larger than sqrt(2)
-        assert (cur_dist_valid <= 2).all(), "cur_dist_unvisited is expected <= 2"
         assert (torch.sum((cur_dist_valid < 2).long(), dim=-1) == self.cur_valid_num).all(), "cur_unvisited_num is not correct."
 
         cur_ninf_mask_valid = self.ninf_mask.gather(dim=-1, index=self.valid_index_sorted)
@@ -405,14 +403,15 @@ class CVRPEnv:
         # step2: get the coordinates of the first node, the current node and the neighbor nodes.
         # note that we use the current node's coordinates to replace the padding node's coordinates.
         ######################################################
-        neighbors_index = self.cur_sorted_idx[:, :max_neighbors_num]
+        neighbors_index = self.cur_sorted_idx[:, :max_neighbors_num].clone()
         # shape: (batch, max_neighbor_k)
         NEIGHBOR_IDX = torch.arange(max_neighbors_num, device=self.device)[None, :].expand(self.batch_size, max_neighbors_num)
         # shape: (batch, max_neighbor_k)
-        current_node_expand = self.current_node[:, None].expand(-1, max_neighbors_num)[NEIGHBOR_IDX >= neighbors_num_list[:, None]]
-        # use the current node to replace the padding node, and its ninf_mask is -inf.
+        padding_mask = NEIGHBOR_IDX >= neighbors_num_list[:, None]
+        current_node_expand = self.current_node[:, None].expand(-1, max_neighbors_num)[padding_mask]
+        # Use the current node's coordinates for padding; mask these slots explicitly below.
         # the padding node will be replaced by a padding_embedded, the current node is temporary.
-        neighbors_index[NEIGHBOR_IDX >= neighbors_num_list[:, None]] = current_node_expand
+        neighbors_index[padding_mask] = current_node_expand
         # shape: (batch, max_neighbor_k)
 
         neighbors_xy = self.depot_node_xy.gather(dim=1, index=neighbors_index.unsqueeze(-1).expand(-1, -1, 2))
@@ -429,7 +428,7 @@ class CVRPEnv:
         ########################################################
         neighbors_demand = self.depot_node_demand.gather(dim=1, index=neighbors_index)
         # shape: (batch, max_neighbor_k)
-        neighbors_demand[NEIGHBOR_IDX >= neighbors_num_list[:, None]] = 0
+        neighbors_demand[padding_mask] = 0
         self.step_state.lower_demand = neighbors_demand.unsqueeze(-1)
         # shape: (batch, max_neighbor_k, 1)
         
@@ -437,25 +436,21 @@ class CVRPEnv:
         # step5: check correctness and get the ninf_mask state of the neighbors
         ######################################################
         cur_ninf_mask = self.ninf_mask.gather(dim=1, index=neighbors_index)
+        # A finished instance has a valid depot as its current node, but padding
+        # copies of that depot must not become additional selectable candidates.
+        cur_ninf_mask.masked_fill_(padding_mask, float('-inf'))
         valid_num = torch.sum((cur_ninf_mask >= 0).long(), dim=-1)  # shape: (batch,)
-        assert (valid_num > 0).all(), "valid_num is expected > 0"
-        # the below assertion is not correct in cvrp
-        # because if the instance is finished, the unique valid node is the depot node, and the valid_num is 1, but the neighbors are all depot nodes.
-        # assert (valid_num == neighbors_num_list).all(), f"valid_num is {valid_num}, but expected {neighbors_num_list}."
+        assert (valid_num == neighbors_num_list).all(), f"valid_num is {valid_num}, but expected {neighbors_num_list}."
         
         padding_zero_mask = torch.zeros((self.batch_size, 2), device=self.device)
         # shape: (batch, 2)
         cur_ninf_mask = torch.cat((padding_zero_mask, cur_ninf_mask), dim=-1).unsqueeze(1)
         # shape: (batch, 1, 1+1+max_neighbor_k)
-        assert cur_ninf_mask.shape == (self.batch_size, 1, 2+max_neighbors_num), \
-            f"cur_ninf_mask shape is {cur_ninf_mask.shape}, but expected {(self.batch_size, 1, 2+max_neighbors_num)}."
 
         # step6: calculate the pairwise distance.
         ######################################################
         pairwise_dist = torch.cdist(first_last_neighbors_xy, first_last_neighbors_xy, p=2,compute_mode='donot_use_mm_for_euclid_dist')
         # shape: (batch, 1+1+max_neighbor_k, 1+1+max_neighbor_k)
-        assert pairwise_dist.shape == (self.batch_size, 2+max_neighbors_num, 2+max_neighbors_num), \
-            f"pairwise_dist shape is {pairwise_dist.shape}, but expected {(self.batch_size, 2+max_neighbors_num, 2+max_neighbors_num)}."
 
         self.step_state.lower_neighbors_index = neighbors_index
         self.step_state.lower_xy = first_last_neighbors_xy

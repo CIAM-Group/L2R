@@ -159,7 +159,7 @@ class CVRPLowerModel(nn.Module):
             neighbors_ninf_mask = state.lower_cur_ninf_mask[..., 2:]
             # shape: (batch, 1, k)
 
-            load = state.load[:, None, None]
+            load = state.load[:, None, None].clone()
             # shape: (batch, 1, 1)
             load[load == 0] = 1
 
